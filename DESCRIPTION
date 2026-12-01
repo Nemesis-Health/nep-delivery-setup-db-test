@@ -1,0 +1,6 @@
+Package: nepsetupdbtestlep
+Version: 0.1.0
+Title: Generated NEP runtime dependency manifest
+Description: Generated dependencies for delivery setup-db-test (lep).
+Imports:
+    DatabaseConnector
