@@ -1,5 +1,5 @@
 Package: nepsetupdbtestlep
-Version: 0.1.1
+Version: 0.1.2
 Title: Generated NEP runtime dependency manifest
 Description: Generated dependencies for delivery setup-db-test (lep).
 Imports:
