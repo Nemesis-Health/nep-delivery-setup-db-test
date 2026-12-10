@@ -1,5 +1,5 @@
 delivery_id: setup-db-test
-version: 0.1.2
+version: 0.1.3
 name: Setup Database Connectivity Test
-description: Minimal LEP used by partner setup to verify database connectivity in the selected runtime.
+description: Minimal LEP used by partner setup to verify database connectivity and report JDBC diagnostics on failure.
 setup_test: true

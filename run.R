@@ -38,6 +38,86 @@ if (!has_jdbc_driver) {
   stop("No JDBC driver JAR found in the selected runtime or configured JDBC directory.")
 }
 
+diagnose_postgresql_connection <- function() {
+  driver_jars <- list.files(
+    jdbc_path,
+    pattern = "^postgresql-.*\\.jar$",
+    recursive = TRUE,
+    full.names = TRUE
+  )
+  if (!length(driver_jars)) {
+    cat("[DIAGNOSTIC] PostgreSQL JDBC driver JAR was not found for the connection probe.\n", file = stderr())
+    return(invisible(FALSE))
+  }
+
+  cat(
+    sprintf(
+      "[DIAGNOSTIC] PostgreSQL target: %s:%d/%s (driver: %s)\n",
+      host,
+      port,
+      dbname,
+      basename(driver_jars[[1]])
+    ),
+    file = stderr()
+  )
+
+  tryCatch({
+    rJava::.jinit()
+    rJava::.jaddClassPath(driver_jars[[1]])
+    driver <- rJava::.jnew("org.postgresql.Driver")
+    properties <- rJava::.jnew("java/util/Properties")
+    rJava::.jcall(properties, "Ljava/lang/Object;", "setProperty", "user", user)
+    rJava::.jcall(properties, "Ljava/lang/Object;", "setProperty", "password", password)
+
+    jdbc_url <- sprintf("jdbc:postgresql://%s:%d/%s", host, port, dbname)
+    connection <- rJava::.jcall(
+      driver,
+      "Ljava/sql/Connection;",
+      "connect",
+      jdbc_url,
+      properties,
+      check = FALSE
+    )
+    java_exception <- rJava::.jgetEx(clear = FALSE)
+
+    if (!is.null(java_exception)) {
+      sql_state <- rJava::.jcall(java_exception, "S", "getSQLState", check = FALSE)
+      error_code <- rJava::.jcall(java_exception, "I", "getErrorCode", check = FALSE)
+      cat(
+        sprintf(
+          "[DIAGNOSTIC] JDBC SQLState: %s; vendor error code: %s\n",
+          if (is.null(sql_state)) "<unavailable>" else sql_state,
+          error_code
+        ),
+        "[DIAGNOSTIC] Full JDBC exception and cause chain:\n",
+        file = stderr(),
+        sep = ""
+      )
+      rJava::.jcall(java_exception, "V", "printStackTrace", check = FALSE)
+      rJava::.jclear()
+      return(invisible(FALSE))
+    }
+
+    if (is.null(connection) || rJava::is.jnull(connection)) {
+      cat(
+        "[DIAGNOSTIC] PostgreSQL JDBC driver returned no connection and no Java exception.\n",
+        file = stderr()
+      )
+      return(invisible(FALSE))
+    }
+
+    rJava::.jcall(connection, "V", "close")
+    cat("[DIAGNOSTIC] Direct PostgreSQL JDBC probe succeeded.\n", file = stderr())
+    invisible(TRUE)
+  }, error = function(error) {
+    cat(
+      sprintf("[DIAGNOSTIC] JDBC probe could not run: %s\n", conditionMessage(error)),
+      file = stderr()
+    )
+    invisible(FALSE)
+  })
+}
+
 test_connection <- function() {
   connection <- NULL
   on.exit(if (!is.null(connection)) DatabaseConnector::disconnect(connection), add = TRUE)
@@ -50,7 +130,30 @@ test_connection <- function() {
     port = port,
     pathToDriver = jdbc_path
   )
-  connection <- DatabaseConnector::connect(connection_details)
+  connection <- tryCatch(
+    DatabaseConnector::connect(connection_details),
+    error = function(error) {
+      cat(
+        sprintf(
+          "[ERROR] DatabaseConnector connection failed for %s:%d/%s: %s\n",
+          host,
+          port,
+          dbname,
+          conditionMessage(error)
+        ),
+        file = stderr()
+      )
+      if (identical(dbms, "postgresql") &&
+          grepl(
+            "connection|connect|socket|timed out|timeout|refused|unknown host|no route to host",
+            conditionMessage(error),
+            ignore.case = TRUE
+          )) {
+        diagnose_postgresql_connection()
+      }
+      stop(error)
+    }
+  )
 }
 test_connection()
 
