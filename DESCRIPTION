@@ -1,8 +1,8 @@
 Package: nepsetupdbtestlep
-Version: 0.1.3
+Version: 0.1.7
 Title: Generated NEP runtime dependency manifest
 Description: Generated dependencies for delivery setup-db-test (lep).
 Imports:
-    DatabaseConnector
-    jsonlite
+    DatabaseConnector,
+    jsonlite,
     rJava

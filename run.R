@@ -1,18 +1,21 @@
-required_env <- c(
-  "OMOP_DBMS",
-  "OMOP_DB_HOST",
-  "OMOP_DB_PORT",
-  "OMOP_DB_NAME",
-  "OMOP_DB_USER"
-)
-missing_env <- required_env[!nzchar(Sys.getenv(required_env))]
-if (length(missing_env)) {
-  stop("Missing setup test environment values: ", paste(missing_env, collapse = ", "))
+if (!identical(Sys.getenv("NEP_CONNECTION_CONTRACT"), "profile-v1")) {
+  required_env <- c(
+    "OMOP_DBMS",
+    "OMOP_DB_HOST",
+    "OMOP_DB_PORT",
+    "OMOP_DB_NAME",
+    "OMOP_DB_USER"
+  )
+  missing_env <- required_env[!nzchar(Sys.getenv(required_env))]
+  if (length(missing_env)) {
+    stop("Missing setup test environment values: ", paste(missing_env, collapse = ", "))
+  }
 }
 
 dbms <- tolower(trimws(Sys.getenv("OMOP_DBMS")))
 host <- Sys.getenv("OMOP_DB_HOST")
-port <- as.integer(Sys.getenv("OMOP_DB_PORT"))
+port_text <- Sys.getenv("OMOP_DB_PORT")
+port <- if (nzchar(port_text)) as.integer(port_text) else if (dbms == "postgresql") 5432L else NA_integer_
 dbname <- Sys.getenv("OMOP_DB_NAME")
 user <- Sys.getenv("OMOP_DB_USER")
 password <- Sys.getenv("OMOP_DB_PASS")
@@ -21,28 +24,14 @@ if (!nzchar(jdbc_path)) {
   jdbc_path <- Sys.getenv("DATABASECONNECTOR_JAR_FOLDER")
 }
 
-has_jdbc_driver <- nzchar(jdbc_path) &&
-  dir.exists(jdbc_path) &&
-  length(list.files(jdbc_path, pattern = "\\.jar$", recursive = TRUE)) > 0L
-auto_download <- tolower(Sys.getenv("NEP_SETUP_AUTO_DOWNLOAD_JDBC", "false")) %in%
-  c("1", "true", "yes", "on")
-if (!has_jdbc_driver && auto_download) {
-  if (!nzchar(jdbc_path)) {
-    jdbc_path <- file.path(tempdir(), "nep-setup-test-jdbc")
-  }
-  dir.create(jdbc_path, recursive = TRUE, showWarnings = FALSE)
-  DatabaseConnector::downloadJdbcDrivers(dbms, pathToDriver = jdbc_path)
-  has_jdbc_driver <- length(list.files(jdbc_path, pattern = "\\.jar$", recursive = TRUE)) > 0L
-}
-if (!has_jdbc_driver) {
-  stop("No JDBC driver JAR found in the selected runtime or configured JDBC directory.")
+if (!exists("connectionDetails", inherits = TRUE)) {
+  stop("The setup test must be started by the platform connection bootstrap.", call. = FALSE)
 }
 
 diagnose_postgresql_connection <- function() {
   driver_jars <- list.files(
     jdbc_path,
     pattern = "^postgresql-.*\\.jar$",
-    recursive = TRUE,
     full.names = TRUE
   )
   if (!length(driver_jars)) {
@@ -122,23 +111,13 @@ test_connection <- function() {
   connection <- NULL
   on.exit(if (!is.null(connection)) DatabaseConnector::disconnect(connection), add = TRUE)
 
-  connection_details <- DatabaseConnector::createConnectionDetails(
-    dbms = dbms,
-    server = paste0(host, "/", dbname),
-    user = user,
-    password = password,
-    port = port,
-    pathToDriver = jdbc_path
-  )
   connection <- tryCatch(
-    DatabaseConnector::connect(connection_details),
+    DatabaseConnector::connect(connectionDetails),
     error = function(error) {
       cat(
         sprintf(
-          "[ERROR] DatabaseConnector connection failed for %s:%d/%s: %s\n",
-          host,
-          port,
-          dbname,
+          "[ERROR] DatabaseConnector connection failed for %s: %s\n",
+          if (nzchar(host) && !is.na(port) && nzchar(dbname)) sprintf("%s:%d/%s", host, port, dbname) else dbms,
           conditionMessage(error)
         ),
         file = stderr()

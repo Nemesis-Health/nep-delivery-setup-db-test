@@ -3,4 +3,4 @@ WORKDIR /delivery
 COPY . .
 ENV RENV_CONFIG_REPOS_OVERRIDE="https://packagemanager.posit.co/cran/__linux__/jammy/2026-10-08"
 RUN Rscript -e "renv::restore(prompt = FALSE)"
-CMD ["Rscript", "run.R"]
+CMD ["Rscript", ".nep/bootstrap.R"]
